@@ -1,0 +1,45 @@
+services:
+  converter1:
+    build: .
+    image: swf-converter
+    volumes:
+      # Maps the current folder (.) to /data inside the container
+      - ./swf1:/data
+    environment:
+      # Set this to match your SWF header (from your earlier dump it was 12)
+      - FPS=12
+      - JAVA_TOOL_OPTIONS=-Xmx2g
+
+  converter2:
+    build: .
+    image: swf-converter
+    volumes:
+      # Maps the current folder (.) to /data inside the container
+      - ./swf2:/data
+    environment:
+      # Set this to match your SWF header (from your earlier dump it was 12)
+      - FPS=12
+      - JAVA_TOOL_OPTIONS=-Xmx2g
+
+  converter3:
+    build: .
+    image: swf-converter
+    volumes:
+      # Maps the current folder (.) to /data inside the container
+      - ./swf3:/data
+    environment:
+      # Set this to match your SWF header (from your earlier dump it was 12)
+      - FPS=12
+      - JAVA_TOOL_OPTIONS=-Xmx2g
+
+  converter4:
+    build: .
+    image: swf-converter
+    volumes:
+      # Maps the current folder (.) to /data inside the container
+      - ./swf4:/data
+    environment:
+      # Set this to match your SWF header (from your earlier dump it was 12)
+      - FPS=12
+      - JAVA_TOOL_OPTIONS=-Xmx2g
+

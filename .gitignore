@@ -1,0 +1,10 @@
+# Ignore all .bak files
+*.bak
+
+# Ignore all directories
+*/
+
+# Ignore specific directory
+# swf1 is not needed in the repo
+swf1/
+story/
