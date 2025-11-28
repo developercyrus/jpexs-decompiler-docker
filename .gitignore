@@ -1,5 +1,9 @@
 # Ignore all .bak files
 *.bak
+*.bak2
+
+# Ignore all .bak files
+*.mp4
 
 # Ignore all directories
 */
@@ -7,4 +11,8 @@
 # Ignore specific directory
 # swf1 is not needed in the repo
 swf1/
+swf2
+swf3
+swf4
+20251127/
 story/

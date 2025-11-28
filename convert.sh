@@ -2,21 +2,13 @@
 
 # ================= CONFIGURATION =================
 FPS=${FPS:-12}
-
-# FORCE PNG MODE
 EXPORT_MODE="png"
-
-# Zoom 1 = Blurry text (Too low)
-# Zoom 2 = ~1000 KB/frame Crisp HD text (Perfect balance of size/speed)
-# Zoom 3 = ~2200 KB/frame (Sharp 1440p-ish)
-# Zoom 4 = ~4000 KB/frame (Overkill, 4x file size, slow)
 ZOOM=3
 # =================================================
 
 echo "==================================================="
-echo "SWF Converter (Optimized PNG Mode)"
-echo "Target FPS: $FPS"
-echo "Zoom Level: $ZOOM"
+echo "SWF Converter (Deep Recursive Cleaning)"
+echo "Target FPS: $FPS | Zoom: $ZOOM"
 echo "==================================================="
 
 shopt -s nullglob
@@ -39,42 +31,98 @@ for swf in "${files[@]}"; do
     echo "PROCESSING: $swf"
 
     # ---------------------------------------------------------
-    # STEP 1: Clean Popups (Python)
+    # STEP 1: Deep Logic Cleaning (Python)
     # ---------------------------------------------------------
-    echo "  -> [1/4] Cleaning XML..."
+    echo "  -> [1/4] Analyzing and cleaning XML structure..."
     swfmill swf2xml "$swf" "$xml_file"
 
     cat <<EOF > clean_xml.py
 import xml.etree.ElementTree as ET
 import sys
+
 try:
-    tree = ET.parse("$xml_file")
-    root = tree.getroot()
-    for child in list(root):
-        def clean(elem):
-            for sub in list(elem):
-                remove = False
-                if sub.tag in ['DefineButton2', 'DefineButton']: remove = True
-                if sub.tag in ['PlaceObject2', 'PlaceObject3']:
-                    name = sub.get('name', '')
-                    if name.startswith('w') and name[1:].isdigit(): remove = True
-                if remove: elem.remove(sub)
-                else: clean(sub)
-        clean(child)
+    # 1. Read XML safely
+    with open("$xml_file", "r", encoding="utf-8", errors="ignore") as f:
+        xml_content = f.read()
+    root = ET.fromstring(xml_content)
+
+    # 2. Identify ALL Interactive Objects (Buttons)
+    bad_ids = set()
+    for elem in root.iter():
+        if elem.tag in ['DefineButton', 'DefineButton2']:
+            oid = elem.get('objectID')
+            if oid: bad_ids.add(oid)
+            
+    print(f"   Found {len(bad_ids)} interactive buttons.")
+
+    # 3. Identify Containers (Sprites) that hold those buttons
+    #    (This catches the Popup Window itself, which holds the button + blue box)
+    found_new = True
+    while found_new:
+        found_new = False
+        for sprite in root.iter('DefineSprite'):
+            sprite_id = sprite.get('objectID')
+            if sprite_id in bad_ids: continue # Already marked
+            
+            # Check if this sprite contains any bad IDs
+            for sub in sprite.iter():
+                if sub.tag in ['PlaceObject', 'PlaceObject2', 'PlaceObject3']:
+                    if sub.get('objectID') in bad_ids:
+                        bad_ids.add(sprite_id)
+                        found_new = True
+                        break
+
+    print(f"   Marked {len(bad_ids)} objects for removal (Buttons + Containers).")
+
+    # 4. Cleaning Function
+    def clean_tree(element):
+        # Iterate over copy of children to safely remove while looping
+        for child in list(element):
+            remove = False
+            
+            # Condition A: It is a definition of a Bad ID
+            if child.get('objectID') in bad_ids:
+                remove = True
+            
+            # Condition B: It places a Bad ID on stage
+            if child.tag in ['PlaceObject', 'PlaceObject2', 'PlaceObject3']:
+                if child.get('objectID') in bad_ids:
+                    remove = True
+                
+                # Condition C: Name-based fallback (w1, w2...)
+                name = child.get('name', '')
+                if name.lower().startswith('w') and name[1:].isdigit():
+                    remove = True
+
+            if remove:
+                element.remove(child)
+            else:
+                # Recurse deeper
+                clean_tree(child)
+
+    # Execute Clean
+    clean_tree(root)
+    
+    # Save
+    tree = ET.ElementTree(root)
     tree.write("$xml_file", encoding='UTF-8', xml_declaration=True)
+
 except Exception as e:
+    print(f"Error in Python cleaner: {e}")
     sys.exit(1)
 EOF
+    
     python3 clean_xml.py && rm clean_xml.py
-    swfmill xml2swf "$xml_file" "$clean_swf" && rm "$xml_file"
+    swfmill xml2swf "$xml_file" "$clean_swf"
+    # rm "$xml_file" # Keep commented out if you want to debug XML later
 
     # ---------------------------------------------------------
-    # STEP 2: Extract Assets (PNG ZOOM 2)
+    # STEP 2: Extract Assets
     # ---------------------------------------------------------
     mkdir -p "$temp_dir/frames"
     mkdir -p "$temp_dir/audio"
 
-    echo "  -> [2/4] Extracting PNG Frames (Zoom $ZOOM)..."
+    echo "  -> [2/4] Extracting Frames (Zoom $ZOOM)..."
     ffdec -zoom "$ZOOM" -export frame "$temp_dir/frames" "$clean_swf" > /dev/null 2>&1
 
     echo "  -> [3/4] Extracting Audio..."
@@ -84,12 +132,10 @@ EOF
     # STEP 3: Encode MP4
     # ---------------------------------------------------------
     echo "  -> [4/4] Encoding MP4..."
-    #audio_file=$(ls -S "$temp_dir/audio"/*.mp3 2>/dev/null | head -n 1)
-    # Look for MP3, FLV, or WAV
     audio_file=$(ls -S "$temp_dir/audio"/*.{mp3,flv,wav} 2>/dev/null | head -n 1)
 
     if [ -n "$audio_file" ]; then
-        echo "  -> with audio found"
+        echo "     (Audio Source: $audio_file)"
         ffmpeg -y -framerate "$FPS" \
             -i "$temp_dir/frames/%d.png" \
             -i "$audio_file" \
@@ -98,7 +144,7 @@ EOF
             -shortest \
             "$output_mp4" > /dev/null 2>&1
     else
-        echo "  -> without audio found"
+        echo "     (No Audio found, creating silent video)"
         ffmpeg -y -framerate "$FPS" \
             -i "$temp_dir/frames/%d.png" \
             -c:v libx264 -pix_fmt yuv420p \
@@ -108,7 +154,7 @@ EOF
     # Cleanup
     #rm -rf "$temp_dir"
     #rm "$clean_swf"
-
+    
     echo "  -> DONE! Saved as $output_mp4"
     echo "---------------------------------------------------"
 done
